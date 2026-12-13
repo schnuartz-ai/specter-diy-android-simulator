@@ -4,7 +4,7 @@ Android companion app for the [Specter DIY ESP32-P4 simulator](https://github.co
 
 **[Download the latest APK](https://github.com/schnuartz-ai/specter-diy-android-simulator/releases/latest/download/specter-simulator-android.apk)** · [All releases](https://github.com/schnuartz-ai/specter-diy-android-simulator/releases)
 
-> **APK status:** The latest downloadable release is v1.1.0. The firmware source settings in the current `main` branch are for v1.2.0 and are not included in that APK yet.
+> **Upgrade from v1.1.0:** v1.2.0 uses a new Android signing key because the test release's original private key is unavailable. Android cannot install it over v1.1.0. Uninstall v1.1.0 first, then install v1.2.0; uninstalling clears that app's local settings and WebView data.
 
 > **Tailnet preview build:** The APK loads its simulator page from a private Tailnet host. The APK download is public, but the firmware preview is not. The phone needs Tailscale access to that host. A public app release will need a public simulator host configured in `android-nfc/ReaderActivity.java`.
 
@@ -72,3 +72,5 @@ The bridge accepts the phone on the private USB-tethering address and exposes Sp
 - `android-nfc/build.ps1`: Android APK and bridge build script.
 
 The APK does not contain a firmware build. It loads the selected build from the configured preview host. The WebAssembly simulator and its build service are in the [try-clavastack repository](https://github.com/schnuartz-ai/try-clavastack).
+
+Release signing keys must never be committed to this repository. Back up the private release keystore securely; all Android updates must use the same signing key.
