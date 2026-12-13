@@ -17,7 +17,7 @@ import (
 
 func main() {
 	if len(os.Args) != 2 || net.ParseIP(os.Args[1]).To4() == nil || !net.ParseIP(os.Args[1]).IsPrivate() {
-		log.Fatal("Aufruf: Specter-USB-Bridge.exe <private IPv4-Adresse des USB-Tethering-Adapters>")
+		log.Fatal("Usage: Specter-USB-Bridge.exe <private IPv4 address of USB tethering adapter>")
 	}
 	phoneListener, err := net.Listen("tcp4", net.JoinHostPort(os.Args[1], "8790"))
 	if err != nil {
@@ -36,15 +36,15 @@ func main() {
 			log.Fatal(err)
 		}
 		code := hex.EncodeToString(salt[:])
-		fmt.Printf("Android → SD und Kabel → Kabelverbindung herstellen\nPC-Adresse: %s\nCode: %s\n", os.Args[1], code)
+		fmt.Printf("Android → SD & USB → Connect USB cable\nPC address: %s\nPairing code: %s\n", os.Args[1], code)
 		phone, err := acceptPhone(phoneListener, code)
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println("Handy verbunden. Wallet an 127.0.0.1:8789 verbinden.")
+		fmt.Println("Phone connected. Connect the wallet to 127.0.0.1:8789.")
 		serveWallets(phone, walletListener.(*net.TCPListener))
 		phone.Close()
-		fmt.Println("Kabelverbindung beendet.")
+		fmt.Println("USB connection closed.")
 	}
 }
 

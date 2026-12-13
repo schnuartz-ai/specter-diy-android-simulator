@@ -64,7 +64,7 @@ addEventListener('message', event => {
     } else if (data?.type === 'android-media-error') {
       native('media-status', {message: data.message});
     } else if (data?.type === 'android-sd-imported') {
-      native('media-status', {message: data.name + ' liegt auf der Simulator-SD-Karte.'});
+      native('media-status', {message: data.name + ' is on the simulator SD card.'});
     } else if (data?.type === 'peripherals-snapshot' && data.requestId === sdSnapshotId) {
       sdSnapshotId = undefined;
       const files = data.files.filter(file =>
@@ -93,7 +93,7 @@ addEventListener('message', event => {
         typeof reply.data === 'string' && reply.data.length <= Math.ceil(maxFileSize / 3) * 4) {
       const bytes = decode(reply.data);
       if (bytes.length && bytes.length <= maxFileSize) command('android-sd-import', {name: reply.name, bytes});
-      else native('media-status', {message: 'Die PSBT-Datei ist leer oder zu groß.'});
+      else native('media-status', {message: 'The PSBT file is empty or too large.'});
     } else if (reply.type === 'sd-export' && ready) {
       sdSnapshotId = crypto.randomUUID();
       send({type: 'peripherals-export', requestId: sdSnapshotId});

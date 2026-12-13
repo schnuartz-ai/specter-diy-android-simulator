@@ -1,63 +1,74 @@
-# Specter DIY Android-Simulator
+# Specter DIY Android Simulator
 
-Android-Begleit-App für den ESP32-P4-Simulator von [Specter DIY](https://github.com/sandman21vs/specter-diy/). Sie zeigt die laufende Firmware im Handy und verbindet sie mit Android-NFC, ausgewählten PSBT-Dateien und einem USB-Tethering-Bridge für Specter Desktop.
+Android companion app for the [Specter DIY ESP32-P4 simulator](https://github.com/sandman21vs/specter-diy/). It runs the simulator in a WebView and connects Android NFC cards, selected PSBT files, and a USB-tethered bridge for Specter Desktop.
 
-**[APK herunterladen](https://github.com/schnuartz-ai/specter-diy-android-simulator/releases/latest/download/specter-simulator-android.apk)** · [Alle Releases](https://github.com/schnuartz-ai/specter-diy-android-simulator/releases)
+**[Download the latest APK](https://github.com/schnuartz-ai/specter-diy-android-simulator/releases/latest/download/specter-simulator-android.apk)** · [All releases](https://github.com/schnuartz-ai/specter-diy-android-simulator/releases)
 
-> **Tailnet-Testbuild:** Die APK lädt die A/B-Vorschau von einem privaten Tailnet-Host. Der Download ist öffentlich, die Vorschau bleibt privat. Ohne Tailscale-Zugang zum Host lädt die App keine Firmware. Für eine öffentliche Live-Version muss `ORIGIN` in `android-nfc/ReaderActivity.java` auf den öffentlichen Host geändert und die APK neu gebaut werden.
+> **APK status:** The latest downloadable release is v1.1.0. The firmware source settings in the current `main` branch are for v1.2.0 and are not included in that APK yet.
 
-## Schnellstart
+> **Tailnet preview build:** The APK loads its simulator page from a private Tailnet host. The APK download is public, but the firmware preview is not. The phone needs Tailscale access to that host. A public app release will need a public simulator host configured in `android-nfc/ReaderActivity.java`.
 
-1. Installiere [Tailscale für Android](https://play.google.com/store/apps/details?id=com.tailscale.ipn), melde das Handy in einem Tailnet mit Zugriff auf den Vorschau-PC an und lasse die VPN-Verbindung aktiv.
-2. Lade die APK über den Link oben herunter. Öffne sie und erlaube Android bei Bedarf einmalig die Installation aus dieser Downloadquelle.
-3. Starte **Specter Simulator**. Die App öffnet die ESP32-P4-Vorschau. Bleibt die Seite leer, prüfe zuerst Tailscale und ob der private Vorschau-Host läuft.
-4. Nutze ausschließlich Testschlüssel und Test-PSBTs. **Gib niemals eine echte Wiederherstellungsphrase ein.** Das ist ein Simulator, keine Hardware-Wallet und keine Sicherheitsprüfung.
+## Install and start
 
-## NFC-Java-Card
+1. Install [Tailscale for Android](https://play.google.com/store/apps/details?id=com.tailscale.ipn), sign in to a Tailnet that can reach the preview PC, and leave the VPN connected.
+2. Download the APK from the link above. Open it and allow installation from that download source if Android asks.
+3. Open **Specter Simulator**. The app loads the ESP32-P4 preview. If it stays blank, check the Tailscale connection and make sure the private preview host is running.
+4. Use test keys and test transactions only. **Never enter a real recovery phrase.** This is a simulator, not secure hardware or a security audit.
 
-1. Aktiviere NFC in den Android-Einstellungen.
-2. Aktiviere im Firmware-Display **Device settings → Communication → NFC card reader**.
-3. Tippe in der App auf **NFC einschalten** und halte eine unterstützte Specter-Java-Card mit ISO-DEP/APDU an die NFC-Antenne des Handys.
+## Choose and build firmware
 
-Die App nutzt den nativen Android-NFC-Leser; eine Web-NFC-Berechtigungsabfrage ist dafür nicht nötig. Unterstützt wird der Specter-MemoryCard-APDU-Ablauf. Ein beliebiger NDEF-Ring oder jede beliebige Java-Card ist damit nicht automatisch kompatibel.
+1. Tap **Settings** in the app toolbar.
+2. Paste a GitHub repository, branch, pull request, or commit URL. The default source is the [Specter DIY ESP32-P4 branch](https://github.com/sandman21vs/specter-diy/tree/esp32-p4-port).
+3. Tap **Save and build**. The app submits the link to the same build service used by the web A/B simulator, then loads that build on Specter A. A saved link is reused the next time the app starts. Use **Use ESP32-P4 default** to clear the saved link and load the default again.
 
-## PSBT von einer microSD-Karte
+The build service accepts approved Specter DIY and Specter Playground repositories, with repository, `/tree/<branch>`, `/pull/<number>`, and `/commit/<full-SHA>` links. Builds require a connection to the configured preview host and can take several minutes.
 
-1. Öffne in der App **SD und Kabel → PSBT von SD-Karte öffnen**.
-2. Wähle im Android-Dateidialog die PSBT-Datei auf der microSD-Karte aus. Bei Handys ohne SD-Steckplatz funktioniert ein USB-C-Kartenleser.
-3. Öffne die Datei im Specter-Simulator, prüfe die Transaktion und signiere sie nur mit einem Testschlüssel.
-4. Öffne **SD und Kabel → PSBT auf SD-Karte speichern**, wähle die Datei und speichere die signierte PSBT auf der microSD-Karte.
+The case is selected from the firmware build manifest. A build marked `board: esp32p4` shows the Specter 2 case; other builds use the Specter Shield case. Do not edit the case in the app.
 
-Android gibt der App nur Zugriff auf die Dateien, die du im Dateidialog auswählst. Die Dateigröße ist auf 1 MiB begrenzt.
+## Use an NFC Java Card
 
-## Kabelverbindung zu Specter Desktop (Windows)
+1. Turn on NFC in Android settings.
+2. On the firmware display, enable **Device settings → Communication → NFC card reader**.
+3. Tap **NFC einschalten** in the app and hold a supported Specter Java Card with ISO-DEP/APDU support against the phone's NFC antenna.
 
-Für die Verbindung werden USB-Tethering am Handy und die Bridge auf dem PC gebraucht. Android-USB-Accessory-Modus wird nicht verwendet.
+The app uses Android's native NFC reader, so it does not need a browser Web NFC permission prompt. The simulator supports the Specter MemoryCard APDU flow. This does not make every NDEF ring or Java Card applet compatible.
 
-1. Verbinde Handy und PC mit einem Datenkabel und aktiviere auf dem Handy **USB-Tethering**.
-2. Lade `Specter-USB-Bridge.exe` aus dem [aktuellen Release](https://github.com/schnuartz-ai/specter-diy-android-simulator/releases/latest) herunter. Ermittle mit `ipconfig` die IPv4-Adresse des USB-Tethering-Adapters am PC.
-3. Starte in PowerShell im Download-Ordner `.\Specter-USB-Bridge.exe <IPv4-Adresse>`. Das Programm zeigt einen einmaligen Verbindungscode an. Teile diesen Code nicht.
-4. Aktiviere im Firmware-Display **Device settings → Communication → USB communication** und öffne danach in der App **SD und Kabel → Kabelverbindung herstellen**. Trage dort PC-Adresse und Code ein.
-5. In Specter Desktop **Add device → Specter-DIY → Get via USB** wählen. Importiere nur Testschlüssel. Für einen PSBT-Test muss die Transaktion am Handy geprüft und bestätigt werden.
+## Use a microSD card for PSBTs
 
-Die Bridge lauscht für das Handy auf der privaten USB-Tethering-Adresse und stellt Specter Desktops lokalen HWI-Port `127.0.0.1:8789` bereit. Mit `Ctrl+C` wird sie beendet.
+1. Open **SD & USB → Open PSBT from SD card** in the app.
+2. Select a PSBT file on the microSD card in Android's document picker. If the phone has no card slot, use a USB-C card reader.
+3. Open the file in the Specter simulator, review the transaction, and sign only with a test key.
+4. Open **SD & USB → Save PSBT to SD card**, select the signed PSBT, and save it to the microSD card.
 
-**Teststatus dieses Releases:** Die APK wurde auf Android installiert und Specter Desktop konnte die öffentlichen Geräteschlüssel per USB einlesen. Ein vollständiger PSBT-Signatur-Rundlauf wurde in diesem Release-Lauf nicht abgeschlossen; die Kabelsignatur bleibt daher experimentell. Keine echten Schlüssel oder Guthaben verwenden.
+Android grants the app access only to files selected in the document picker. PSBT files are limited to 1 MiB.
 
-## Fehlerbehebung
+## Connect Specter Desktop over USB (Windows)
 
-- **Vorschau nicht erreichbar:** Tailscale-VPN aktivieren und prüfen, ob der private Vorschau-Host läuft.
-- **Kabel getrennt:** USB-Tethering aktivieren, die Adresse des richtigen USB-Adapters verwenden und den aktuell angezeigten Code erneut eingeben. Die App während des Vorgangs geöffnet lassen.
-- **Kein NFC-Leser:** Das Handy muss NFC-Hardware haben; NFC muss in Android eingeschaltet sein.
-- **SD-Datei wird nicht gefunden:** Im Android-Dateidialog den Speicherort neu auswählen. Nur `.psbt`-Dateien bis 1 MiB werden importiert.
+USB tethering and the PC bridge are required. Android USB accessory mode is not used.
 
-## Quellcode
+1. Connect the phone to the PC with a data cable and enable **USB tethering** on the phone.
+2. Download `Specter-USB-Bridge.exe` from the [latest release](https://github.com/schnuartz-ai/specter-diy-android-simulator/releases/latest). Run `ipconfig` and find the IPv4 address of the PC's USB tethering adapter.
+3. In PowerShell, run `.\Specter-USB-Bridge.exe 192.168.42.1` from the download folder. Replace the example address with the PC's USB tethering address. The bridge prints a one-time pairing code. Do not share that code.
+4. On the firmware display, enable **Device settings → Communication → USB communication**. Then open **SD & USB → Connect USB cable** in the Android app and enter the PC address and code.
+5. In Specter Desktop, choose **Add device → Specter-DIY → Get via USB**. Import test keys only. Review and approve any PSBT on the phone.
 
-- `android-nfc/ReaderActivity.java`, `CableConnection.java`: Android-App und lokale Transportschicht.
-- `android-nfc/nfc-page.js`: Host-Seitenintegration für NFC, SD und USB im A/B-Simulator.
-- `android-nfc/usb-bridge.go`: Quellcode der Windows-Bridge.
-- `android-nfc/build.ps1`: APK- und Bridge-Buildskript.
+The bridge accepts the phone on the private USB-tethering address and exposes Specter Desktop's local HWI port at `127.0.0.1:8789`. Press `Ctrl+C` to stop the bridge.
 
-Die APK enthält keinen Simulator-Firmware-Build; sie lädt die laufende Vorschau vom konfigurierten Tailnet-Host. Die Web-Simulator-Implementierung liegt im [try-clavastack-Projekt](https://github.com/schnuartz-ai/try-clavastack).
+**Release 1.2.0 test status:** Android installation and USB key import in Specter Desktop were verified. A complete USB PSBT-signing round trip was not completed for this release. Treat cable signing as experimental; never use real keys or funds.
 
+## Troubleshooting
 
+- **The simulator preview is blank:** Connect Tailscale and check that the private preview host is running.
+- **The GitHub build is rejected:** Use an approved Specter fork and a clean GitHub repository, branch, pull-request, or full commit URL.
+- **USB disconnects:** Enable USB tethering, use the PC's USB-adapter address, enter the current one-time code, and keep the app open.
+- **The phone cannot read the card:** The phone must have NFC hardware and NFC must be enabled in Android settings.
+- **A PSBT is not listed:** Select it again in Android's document picker. Only `.psbt` files up to 1 MiB are supported.
+
+## Source code and builds
+
+- `android-nfc/ReaderActivity.java` and `CableConnection.java`: Android app and local transport.
+- `android-nfc/nfc-page.js`: web host integration for NFC, SD, and USB.
+- `android-nfc/usb-bridge.go`: source for the Windows USB bridge.
+- `android-nfc/build.ps1`: Android APK and bridge build script.
+
+The APK does not contain a firmware build. It loads the selected build from the configured preview host. The WebAssembly simulator and its build service are in the [try-clavastack repository](https://github.com/schnuartz-ai/try-clavastack).

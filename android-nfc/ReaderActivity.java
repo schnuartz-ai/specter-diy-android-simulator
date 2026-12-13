@@ -14,11 +14,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import org.json.JSONArray;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.nfc.NfcAdapter;
 import android.nfc.Tag;
 import android.nfc.tech.IsoDep;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
@@ -37,8 +40,13 @@ import org.json.JSONObject;
 public final class ReaderActivity extends Activity {
     private static final String ORIGIN = "https://schnuartz-laptop.tail94bbc7.ts.net:8444";
     private static final String PAGE = ORIGIN + "/ab/?android-nfc=1";
+    private static final String DEFAULT_FIRMWARE_SOURCE =
+            "https://github.com/sandman21vs/specter-diy/tree/esp32-p4-port";
+    private static final String PREFERENCES = "specter_simulator_settings";
+    private static final String KEY_FIRMWARE_SOURCE = "firmware_github_url";
     private static final String SELECT_MEMORY_CARD = "00a4040006b00b5111cb01";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private NfcAdapter adapter;
     private WebView web;
     private WebMessagePort port;
@@ -53,7 +61,12 @@ public final class ReaderActivity extends Activity {
     private static final int MAX_FILE_SIZE = 1024 * 1024;
     private final CableConnection cable = new CableConnection();
     private Button media;
+    private Button firmwareSettings;
+    private SharedPreferences preferences;
     private boolean simulatorReady;
+    private boolean initialFirmwareBuildApplied;
+    private boolean firmwareBuildInProgress;
+    private String lastFirmwareBuildStatus = "";
     private boolean usbEnabled;
     private boolean cableActive;
     private byte[] pendingExport;
@@ -61,32 +74,33 @@ public final class ReaderActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         adapter = NfcAdapter.getDefaultAdapter(this);
+        preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setBackgroundColor(Color.rgb(12, 26, 39));
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setPadding(12, 4, 12, 0);
         toggle = new Button(this);
-        toggle.setText("NFC einschalten");
+        toggle.setText("Enable NFC");
         toggle.setEnabled(false);
         toggle.setOnClickListener(v -> {
             if (enabled) {
                 stopReader();
             } else if (adapter == null) {
-                status.setText("Dieses Handy hat keinen NFC-Leser.");
+                status.setText("This phone does not have an NFC reader.");
             } else if (!adapter.isEnabled()) {
                 startActivity(new Intent(Settings.ACTION_NFC_SETTINGS));
             } else {
                 enabled = true;
-                toggle.setText("NFC ausschalten");
-                status.setText("Specter Java Card ans Handy halten.");
+                toggle.setText("Disable NFC");
+                status.setText("Hold the Specter Java Card against the phone.");
                 adapter.enableReaderMode(this, this::onTag,
                         NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_NFC_B |
                         NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null);
             }
         });
         status = new TextView(this);
-        status.setText("Simulator wird geladen …");
+        status.setText("Loading simulator…");
         status.setTextColor(Color.rgb(215, 227, 242));
         status.setPadding(16, 0, 16, 8);
         web = new WebView(this);
@@ -104,11 +118,17 @@ public final class ReaderActivity extends Activity {
             }
         });
         media = new Button(this);
-        media.setText("SD und Kabel");
+        media.setText("SD & USB");
         media.setEnabled(false);
         media.setOnClickListener(v -> showMedia());
+        firmwareSettings = new Button(this);
+        firmwareSettings.setText("Settings");
+        firmwareSettings.setTextSize(12);
+        firmwareSettings.setEnabled(false);
+        firmwareSettings.setOnClickListener(v -> showFirmwareSettings());
         toolbar.addView(toggle, new LinearLayout.LayoutParams(0, -2, 1));
         toolbar.addView(media, new LinearLayout.LayoutParams(0, -2, 1));
+        toolbar.addView(firmwareSettings, new LinearLayout.LayoutParams(0, -2, 1));
         layout.addView(toolbar);
         layout.addView(status);
         layout.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -121,7 +141,7 @@ public final class ReaderActivity extends Activity {
         web.evaluateJavascript("window.specterAndroidNfcReady === true", result -> {
             if (!"true".equals(result)) {
                 if (attempt < 50) web.postDelayed(() -> connectPage(attempt + 1), 200);
-                else status.setText("Vorschau nicht erreichbar. Tailscale prüfen und die App erneut öffnen.");
+                else status.setText("Preview unavailable. Check Tailscale and reopen the app.");
                 return;
             }
             if (port != null) port.close();
@@ -143,14 +163,23 @@ public final class ReaderActivity extends Activity {
             if ("ready".equals(data.optString("type"))) {
                 connectedToPage = true;
                 toggle.setEnabled(true);
-                status.setText("Specter A startet …");
+                firmwareSettings.setEnabled(true);
+                status.setText("Starting Specter A…");
             } else if ("simulator-ready".equals(data.optString("type"))) {
                 simulatorReady = data.optBoolean("ready");
                 media.setEnabled(simulatorReady);
-                if (simulatorReady && !enabled && !cableActive) status.setText("Specter A bereit");
+                if (simulatorReady) {
+                    if (firmwareBuildInProgress) {
+                        firmwareBuildInProgress = false;
+                        status.setText("Firmware loaded on Specter A.");
+                    } else if (!enabled && !cableActive) {
+                        status.setText("Specter A is ready.");
+                    }
+                    applySavedFirmwareOnLaunch();
+                }
             } else if ("usb-ready".equals(data.optString("type"))) {
                 usbEnabled = data.optBoolean("enabled");
-                if (!usbEnabled && cableActive) disconnectCable("USB-Kommunikation im Simulator ist aus.");
+                if (!usbEnabled && cableActive) disconnectCable("USB communication is disabled in the simulator.");
             } else if ("usb-output".equals(data.optString("type"))) {
                 if (cableActive) cable.write(data.getString("data"));
             } else if ("sd-files".equals(data.optString("type"))) {
@@ -167,9 +196,9 @@ public final class ReaderActivity extends Activity {
     }
 
     private void showMedia() {
-        String[] actions = {"PSBT von SD-Karte öffnen", "PSBT auf SD-Karte speichern",
-                cableActive ? "Kabelverbindung trennen" : "Kabelverbindung herstellen"};
-        new AlertDialog.Builder(this).setTitle("SD-Karte und Kabel")
+        String[] actions = {"Open PSBT from SD card", "Save PSBT to SD card",
+                cableActive ? "Disconnect USB cable" : "Connect USB cable"};
+        new AlertDialog.Builder(this).setTitle("SD card & USB")
                 .setItems(actions, (dialog, choice) -> {
                     if (choice == 0) {
                         Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -179,21 +208,143 @@ public final class ReaderActivity extends Activity {
                     } else if (choice == 1) {
                         post("sd-export", null, null);
                     } else if (cableActive) {
-                        disconnectCable("Kabelverbindung getrennt.");
+                        disconnectCable("USB connection closed.");
                     } else {
                         showCable();
                     }
                 }).show();
     }
 
+    private void showFirmwareSettings() {
+        EditText source = new EditText(this);
+        source.setSingleLine();
+        source.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        source.setHint(DEFAULT_FIRMWARE_SOURCE);
+        source.setText(preferences.getString(KEY_FIRMWARE_SOURCE, ""));
+        source.setSelection(source.length());
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(36, 0, 36, 0);
+        fields.addView(source);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Firmware settings")
+                .setMessage("Paste a GitHub repository, branch, pull request, or commit URL. " +
+                        "The same build service as the web simulator builds the firmware. " +
+                        "ESP32-P4 builds automatically use the Specter 2 case.")
+                .setView(fields)
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Use ESP32-P4 default", null)
+                .setPositiveButton("Save and build", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+                String url = source.getText().toString().trim();
+                if (url.isEmpty()) url = DEFAULT_FIRMWARE_SOURCE;
+                if (!isGitHubSourceUrl(url)) {
+                    source.setError("Enter an https://github.com/ repository, branch, PR, or commit link.");
+                    return;
+                }
+                preferences.edit().putString(KEY_FIRMWARE_SOURCE, url).apply();
+                initialFirmwareBuildApplied = true;
+                dialog.dismiss();
+                requestFirmwareBuild(url);
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(button -> {
+                preferences.edit().remove(KEY_FIRMWARE_SOURCE).apply();
+                initialFirmwareBuildApplied = true;
+                dialog.dismiss();
+                requestFirmwareBuild(DEFAULT_FIRMWARE_SOURCE);
+            });
+        });
+        dialog.show();
+    }
+
+    private boolean isGitHubSourceUrl(String value) {
+        if (value.length() > 500) return false;
+        Uri uri = Uri.parse(value);
+        return "https".equals(uri.getScheme()) && "github.com".equalsIgnoreCase(uri.getHost()) &&
+                uri.getUserInfo() == null && uri.getPort() == -1 && uri.getQuery() == null &&
+                uri.getFragment() == null && uri.getPathSegments().size() >= 2;
+    }
+
+    private void applySavedFirmwareOnLaunch() {
+        if (initialFirmwareBuildApplied || !connectedToPage) return;
+        initialFirmwareBuildApplied = true;
+        String saved = preferences.getString(KEY_FIRMWARE_SOURCE, "");
+        if (saved != null && !saved.isEmpty()) {
+            uiHandler.postDelayed(() -> requestFirmwareBuild(saved), 500);
+        }
+    }
+
+    private void requestFirmwareBuild(String url) {
+        if (!connectedToPage || web == null) {
+            status.setText("Wait for the simulator to finish loading, then try again.");
+            return;
+        }
+        if (firmwareBuildInProgress) {
+            status.setText("A firmware build is already in progress.");
+            return;
+        }
+        String quotedUrl = JSONObject.quote(url);
+        String script = "(function(){const input=document.querySelector('[data-device=\\\"diy\\\"] [data-ab-input]');" +
+                "const button=document.querySelector('[data-device=\\\"diy\\\"] [data-ab-load]');" +
+                "if(!input||!button)return 'unavailable';if(button.disabled)return 'busy';" +
+                "input.value=" + quotedUrl + ";input.dispatchEvent(new Event('input',{bubbles:true}));" +
+                "button.click();return 'started';})()";
+        web.evaluateJavascript(script, result -> {
+            if ("\"started\"".equals(result)) {
+                firmwareBuildInProgress = true;
+                lastFirmwareBuildStatus = "";
+                status.setText("Building firmware from GitHub… Keep the app open.");
+                pollFirmwareBuildStatus(0);
+            } else if ("\"busy\"".equals(result)) {
+                status.setText("The simulator is already building firmware.");
+            } else {
+                status.setText("Firmware build controls are unavailable. Reload the simulator and try again.");
+            }
+        });
+    }
+
+    private void pollFirmwareBuildStatus(int attempt) {
+        if (!firmwareBuildInProgress || isFinishing()) return;
+        web.evaluateJavascript("(function(){const e=document.querySelector('[data-device=\\\"diy\\\"] .device-status');" +
+                "return e?e.textContent:'';})()", result -> {
+            String message;
+            try {
+                Object decoded = new org.json.JSONTokener(result).nextValue();
+                message = decoded instanceof String ? (String) decoded : "";
+            } catch (JSONException ignored) {
+                message = "";
+            }
+            String lower = message.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("build error") || lower.contains("build failed")) {
+                firmwareBuildInProgress = false;
+                status.setText(message);
+                return;
+            }
+            if (!message.isEmpty() && !message.equals(lastFirmwareBuildStatus) &&
+                    (lower.contains("build") || lower.contains("github") || lower.contains("starting"))) {
+                lastFirmwareBuildStatus = message;
+                status.setText(message);
+            }
+            if (firmwareBuildInProgress && attempt < 1200) {
+                uiHandler.postDelayed(() -> pollFirmwareBuildStatus(attempt + 1), 1000);
+            } else if (firmwareBuildInProgress) {
+                firmwareBuildInProgress = false;
+                status.setText("Build status timed out. Check the simulator page for details.");
+            }
+        });
+    }
+
     private void chooseExport(JSONArray files) throws JSONException {
         if (files.length() == 0) {
-            status.setText("Auf der Simulator-SD-Karte liegen keine PSBT-Dateien.");
+            status.setText("There are no PSBT files on the simulator SD card.");
             return;
         }
         String[] names = new String[files.length()];
         for (int i = 0; i < names.length; i++) names[i] = files.getJSONObject(i).getString("name");
-        new AlertDialog.Builder(this).setTitle("PSBT speichern").setItems(names, (dialog, choice) -> {
+        new AlertDialog.Builder(this).setTitle("Save PSBT").setItems(names, (dialog, choice) -> {
             pendingExport = Base64.decode(files.optJSONObject(choice).optString("data"), Base64.DEFAULT);
             Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             save.addCategory(Intent.CATEGORY_OPENABLE);
@@ -215,9 +366,9 @@ public final class ReaderActivity extends Activity {
                     try (OutputStream target = getContentResolver().openOutputStream(result.getData(), "wt")) {
                         if (target == null) throw new IOException();
                         target.write(data);
-                        runOnUiThread(() -> status.setText("PSBT gespeichert."));
+                        runOnUiThread(() -> status.setText("PSBT saved."));
                     } catch (IOException | SecurityException error) {
-                        runOnUiThread(() -> status.setText("PSBT konnte nicht gespeichert werden."));
+                        runOnUiThread(() -> status.setText("Could not save PSBT."));
                     }
                 });
             }
@@ -243,43 +394,43 @@ public final class ReaderActivity extends Activity {
             String encoded = Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP);
             runOnUiThread(() -> post("sd-import", name, encoded));
         } catch (IOException | SecurityException error) {
-            runOnUiThread(() -> status.setText("Wähle eine lesbare PSBT-Datei bis 1 MiB."));
+            runOnUiThread(() -> status.setText("Choose a readable PSBT file up to 1 MiB."));
         }
     }
 
     private void showCable() {
         if (!usbEnabled) {
-            status.setText("In Specter A zuerst unter Device settings → Communication USB aktivieren.");
+            status.setText("First enable Device settings → Communication → USB in Specter A.");
             return;
         }
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
         fields.setPadding(36, 0, 36, 0);
         EditText address = new EditText(this);
-        address.setHint("IPv4-Adresse des PCs");
+        address.setHint("PC IPv4 address");
         address.setSingleLine();
         address.setInputType(InputType.TYPE_CLASS_PHONE);
         EditText code = new EditText(this);
-        code.setHint("Code vom PC");
+        code.setHint("Pairing code from PC");
         code.setSingleLine();
         fields.addView(address);
         fields.addView(code);
-        new AlertDialog.Builder(this).setTitle("USB-Kabel verbinden")
-            .setMessage("USB-Tethering am Handy aktivieren und Specter USB Bridge auf dem PC starten.")
-            .setView(fields).setNegativeButton("Abbrechen", null)
-            .setPositiveButton("Verbinden", (dialog, selected) -> {
+        new AlertDialog.Builder(this).setTitle("Connect USB cable")
+            .setMessage("Enable USB tethering on the phone and start Specter USB Bridge on the PC.")
+            .setView(fields).setNegativeButton("Cancel", null)
+            .setPositiveButton("Connect", (dialog, selected) -> {
                 String ip = address.getText().toString().trim();
                 String pairing = code.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
                 if (!ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}") || !pairing.matches("[0-9a-f]{12}")) {
-                    status.setText("IPv4-Adresse und USB-Code prüfen.");
+                    status.setText("Check the IPv4 address and pairing code.");
                     return;
                 }
-                status.setText("Kabelverbindung wird aufgebaut …");
+                status.setText("Connecting over USB…");
                 cableActive = true;
                 cable.open(ip, pairing, new CableConnection.Listener() {
                     public void attached() {
                         post("usb-connected", null, null);
-                        status.setText("Kabel verbunden. Wallet am PC öffnen.");
+                        status.setText("USB connected. Open the wallet on the PC.");
                     }
                     public void received(String data) { post("usb-data", null, data); }
                     public void disconnected(String message) { disconnectCable(message); }
@@ -308,7 +459,7 @@ public final class ReaderActivity extends Activity {
         if (!enabled) return;
         IsoDep next = IsoDep.get(tag);
         if (next == null) {
-            runOnUiThread(() -> status.setText("Diese Karte bietet kein ISO-DEP. Eine Specter Java Card vorhalten."));
+            runOnUiThread(() -> status.setText("This card does not support ISO-DEP. Present a Specter Java Card."));
             return;
         }
         io.execute(() -> {
@@ -321,7 +472,7 @@ public final class ReaderActivity extends Activity {
                 card = next;
                 runOnUiThread(() -> {
                     if (enabled && card == next) {
-                        status.setText("Java Card erkannt. Karte am Handy lassen.");
+                        status.setText("Java Card detected. Keep the card against the phone.");
                         sendPresence(true);
                     }
                 });
@@ -369,7 +520,7 @@ public final class ReaderActivity extends Activity {
     private void lost() {
         runOnUiThread(() -> {
             sendPresence(false);
-            if (enabled) status.setText("Karte erneut ans Handy halten.");
+            if (enabled) status.setText("Hold the card against the phone again.");
         });
     }
 
@@ -388,8 +539,8 @@ public final class ReaderActivity extends Activity {
         adapter.disableReaderMode(this);
         io.execute(this::closeCard);
         sendPresence(false);
-        toggle.setText("NFC einschalten");
-        if (connectedToPage) status.setText("NFC ist ausgeschaltet.");
+        toggle.setText("Enable NFC");
+        if (connectedToPage) status.setText("NFC is disabled.");
     }
 
     @Override protected void onPause() {
@@ -398,6 +549,7 @@ public final class ReaderActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        uiHandler.removeCallbacksAndMessages(null);
         cable.destroy();
         if (port != null) port.close();
         io.shutdown();

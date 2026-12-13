@@ -30,7 +30,7 @@ final class CableConnection {
         Socket socket = new Socket();
         active = socket;
         new Thread(() -> {
-            String result = "Kabelverbindung getrennt.";
+            String result = "USB connection closed.";
             try {
                 socket.connect(new InetSocketAddress(address, 8790), 5000);
                 socket.setSoTimeout(5000);
@@ -49,7 +49,7 @@ final class CableConnection {
                     main.post(() -> { if (active == socket) listener.received(encoded); });
                 }
             } catch (IOException error) {
-                result = "Kabelverbindung beendet. USB-Tethering, Adresse und Code prüfen.";
+                result = "USB connection ended. Check USB tethering, address, and pairing code.";
             } finally {
                 terminate(socket);
                 String message = result;
