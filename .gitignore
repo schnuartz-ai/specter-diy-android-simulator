@@ -1,0 +1,8 @@
+.browser-work/
+build/
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.psbt
+.env
